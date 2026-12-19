@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Marktic\Credentials\Bundle\Modules\Admin\Controllers\Behaviours;
 
+use Bytic\Session\Utility\Session;
+
 trait HasCredentialsParentSiblingsTrait
 {
     /**
@@ -17,7 +19,7 @@ trait HasCredentialsParentSiblingsTrait
 
     protected function credentialsMoveToken(): string
     {
-        $session = $this->getRequest()->getSession();
+        $session = Session::session();
         $token = $session->get('_credentials_move_token');
         if (!is_string($token) || $token === '') {
             $token = bin2hex(random_bytes(32));

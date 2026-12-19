@@ -98,6 +98,10 @@ namespace {
     $html = (new ListView($items, [$moved]))->render();
     check(substr_count($html, 'Moved item') === 1, 'A submitted requirement must appear only once.');
 
+    $html = (new ListView($items, [$current]))->render();
+    check(str_contains($html, 'fields.is_mandatory'), 'Mandatory requirements must show a label under the requirement name.');
+    check(!str_contains($html, '<th scope="col">fields.is_mandatory'), 'Mandatory label must not create a separate table column.');
+
     $html = (new ListView($items, null))->render();
     check(str_contains($html, 'Moved item') && !str_contains($html, 'destination_id'), 'Fallback list must work without siblings.');
     $html = (new ListView(new Collection([]), null))->render();

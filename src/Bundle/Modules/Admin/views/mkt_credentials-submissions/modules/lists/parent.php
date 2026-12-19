@@ -1,6 +1,5 @@
 <?php
 
-use Marktic\Credentials\AbstractBase\Actions\BoolPropertyLabel;
 use Marktic\Credentials\Utility\CredentialsModels;
 
 $items = $this->credentialsSubmissions;
@@ -36,8 +35,6 @@ foreach ($items as $item) {
         <tr>
             <th scope="col"><?= $requirementsRepository->getLabel('title.singular') ?></th>
             <th scope="col"><?= translator()->trans('status') ?></th>
-            <th scope="col"><?= $requirementsRepository->getLabel('fields.is_mandatory') ?></th>
-            <th scope="col"><?= $requirementsRepository->getLabel('fields.requires_approval') ?></th>
             <th scope="col"><?= translator()->trans('file') ?></th>
             <th scope="col"><?= translator()->trans('mkt_credentials-submissions.list.actions') ?></th>
         </tr>
@@ -58,6 +55,18 @@ foreach ($items as $item) {
                         <a href="<?= $escape($requirement->getURL()) ?>" class="record-link fw-semibold">
                             <?= $escape($requirement->getName()) ?>
                         </a>
+                        <div class="d-flex flex-wrap gap-1 mt-1">
+                            <?php if ($requirement->isMandatory()): ?>
+                                <span class="badge bg-warning text-dark">
+                                    <?= $escape($requirementsRepository->getLabel('fields.is_mandatory')) ?>
+                                </span>
+                            <?php endif; ?>
+                            <?php if ($requirement->requiresApproval()): ?>
+                                <span class="badge bg-info text-dark">
+                                    <?= $escape($requirementsRepository->getLabel('fields.requires_approval')) ?>
+                                </span>
+                            <?php endif; ?>
+                        </div>
                     <?php else: ?>
                         &mdash;
                     <?php endif; ?>
@@ -85,8 +94,6 @@ foreach ($items as $item) {
                         <span class="badge bg-secondary"><?= translator()->trans('not_submitted') ?></span>
                     <?php endif; ?>
                 </td>
-                <td><?= $requirement ? BoolPropertyLabel::html($requirement->isMandatory()) : '&mdash;' ?></td>
-                <td><?= $requirement ? BoolPropertyLabel::html($requirement->requiresApproval()) : '&mdash;' ?></td>
                 <td>
                     <?php if ($file): ?>
                         <a href="<?= $escape($file->getURL()) ?>" target="_blank" rel="noopener noreferrer">
