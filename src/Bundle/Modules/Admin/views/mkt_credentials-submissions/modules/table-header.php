@@ -10,8 +10,6 @@ $requirementsRepository = CredentialsModels::requirements();
     <th></th>
     <th><?= translator()->trans('status'); ?></th>
     <th><?= $requirementsRepository->getLabel('title.singular'); ?></th>
-    <th><?= $requirementsRepository->getLabel('fields.is_mandatory'); ?></th>
-    <th><?= $requirementsRepository->getLabel('fields.requires_approval'); ?></th>
     <th><?= translator()->trans('file'); ?></th>
 </tr>
 </thead>
