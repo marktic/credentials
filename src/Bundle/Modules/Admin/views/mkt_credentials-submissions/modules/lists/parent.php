@@ -121,7 +121,7 @@ foreach ($items as $item) {
                                         ?>
                                             <li>
                                                 <form method="post" action="<?= $escape($submission->compileURL('move')) ?>">
-                                                    <input type="hidden" name="_token" value="<?= $escape($moveToken) ?>">
+                                                    <input type="hidden" name="_token" value="<?= $moveToken ?>">
                                                     <input type="hidden" name="destination_type" value="<?= $escape($sibling->getManager()->getMorphName()) ?>">
                                                     <input type="hidden" name="destination_id" value="<?= $escape($sibling->id) ?>">
                                                     <button class="dropdown-item" type="submit"
