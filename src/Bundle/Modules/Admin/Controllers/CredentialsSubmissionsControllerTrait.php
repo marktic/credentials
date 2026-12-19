@@ -5,14 +5,19 @@ declare(strict_types=1);
 namespace Marktic\Credentials\Bundle\Modules\Admin\Controllers;
 
 use Marktic\Credentials\Bundle\Modules\Admin\Controllers\Behaviours\HasParentRecordControllerTrait;
+use Marktic\Credentials\Bundle\Modules\Admin\Controllers\Behaviours\HasCredentialsParentSiblingsTrait;
 use Marktic\Credentials\CredentialRequirements\Actions\Find\FindRequirementsByParent;
 use Marktic\Credentials\CredentialRequirements\Models\CredentialRequirement;
 use Marktic\Credentials\CredentialSubmissions\Actions\Create\CreateSubmission;
 use Marktic\Credentials\CredentialSubmissions\Actions\Find\FindOldestPendingSubmission;
 use Marktic\Credentials\CredentialSubmissions\Actions\Update\ApproveSubmission;
+use Marktic\Credentials\CredentialSubmissions\Actions\Update\MoveSubmission;
+use Marktic\Credentials\CredentialSubmissions\Actions\Update\MoveSubmissionConflict;
 use Marktic\Credentials\CredentialSubmissions\Actions\Update\RejectSubmission;
 use Marktic\Credentials\CredentialSubmissions\Models\CredentialSubmission;
 use Marktic\Credentials\Utility\CredentialsModels;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 
 /**
  * Trait CredentialSubmissionsControllerTrait
@@ -22,6 +27,7 @@ trait CredentialsSubmissionsControllerTrait
 {
     use AbstractCredentialsControllerTrait;
     use HasParentRecordControllerTrait;
+    use HasCredentialsParentSiblingsTrait;
     use \ByTIC\Controllers\Behaviors\HasStatus {
         changeSmartPropertyValueUpdate as changeSmartPropertyValueUpdateParent;
     }
@@ -33,6 +39,46 @@ trait CredentialsSubmissionsControllerTrait
         $this->payload()->with([
             'item' => $item
         ]);
+    }
+
+    public function move(): void
+    {
+        $request = $this->getRequest();
+        if (!$request->isMethod('POST')) {
+            throw new MethodNotAllowedHttpException(['POST']);
+        }
+        $token = $request->request->get('_token');
+        if (!is_string($token) || !hash_equals($this->credentialsMoveToken(), $token)) {
+            throw $this->createAccessDeniedException();
+        }
+
+        $item = $this->getModelFromRequest();
+        $parent = $item->getParentRecord();
+        $destination = null;
+        $destinationType = $request->request->get('destination_type');
+        $destinationId = $request->request->get('destination_id');
+        foreach ($this->getCredentialsParentSiblings($parent) as $sibling) {
+            if (is_string($destinationType) && is_scalar($destinationId)
+                && $sibling->getManager()->getMorphName() === $destinationType
+                && (string) $sibling->id === (string) $destinationId
+                && ($destinationType !== $parent->getManager()->getMorphName()
+                    || (string) $destinationId !== (string) $parent->id)) {
+                $destination = $sibling;
+                break;
+            }
+        }
+        if ($destination === null) {
+            throw $this->createAccessDeniedException();
+        }
+
+        try {
+            MoveSubmission::for($item)->to($destination)->execute();
+        } catch (MoveSubmissionConflict $e) {
+            $reason = $e->getCode() === MoveSubmissionConflict::CHANGED ? 'changed' : 'conflict';
+            throw new HttpException(409, translator()->trans('mkt_credentials-submissions.move.' . $reason), $e);
+        }
+
+        $this->redirect($destination->getURL());
     }
 
     public function validate(): void
