@@ -15,6 +15,13 @@ return [
     'mkt_credentials-submissions.messages.delete' => 'The Credential Submission has been deleted successfully.',
     'mkt_credentials-submissions.messages.dnx' => 'There are no Credential Submissions available.',
 
+    'mkt_credentials-submissions.list.actions' => 'Actions',
+    'mkt_credentials-submissions.list.change_status' => 'Change status',
+    'mkt_credentials-submissions.move.button' => 'Move to',
+    'mkt_credentials-submissions.move.confirm' => 'Move this credential to the selected record?',
+    'mkt_credentials-submissions.move.changed' => 'This submission has changed. Reload the page and try again.',
+    'mkt_credentials-submissions.move.conflict' => 'This credential cannot be moved because it is shared, its owner changed, or the destination already has a submission for this requirement.',
+
     'mkt_credentials-submissions.validate.no_pending' => 'There are no pending submissions to validate.',
     'mkt_credentials-submissions.validate.no_file' => 'No file submitted.',
     'mkt_credentials-submissions.validate.approve' => 'Approve',

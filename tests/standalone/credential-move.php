@@ -1,0 +1,208 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ByTIC\Controllers\Behaviors {
+    trait HasStatus
+    {
+        protected function changeSmartPropertyValueUpdate($definitionName, $item, $value) {}
+    }
+}
+
+namespace Symfony\Component\HttpKernel\Exception {
+    class HttpException extends \RuntimeException
+    {
+        public function __construct(int $status, string $message) { parent::__construct($message, $status); }
+    }
+    class MethodNotAllowedHttpException extends \RuntimeException
+    {
+        public function __construct(array $allowed) { parent::__construct('Method not allowed', 405); }
+    }
+}
+
+namespace Marktic\Credentials\Utility {
+    class CredentialsModels
+    {
+        public static $submissions;
+        public static $credentials;
+        public static $requirements;
+        public static function submissions() { return self::$submissions; }
+        public static function credentials() { return self::$credentials; }
+        public static function requirements() { return self::$requirements; }
+    }
+}
+
+namespace {
+    use Marktic\Credentials\Bundle\Modules\Admin\Controllers\CredentialsSubmissionsControllerTrait;
+    use Marktic\Credentials\Utility\CredentialsModels;
+
+    require __DIR__ . '/../../src/Bundle/Modules/Admin/Controllers/AbstractCredentialsControllerTrait.php';
+    require __DIR__ . '/../../src/Bundle/Modules/Admin/Controllers/Behaviours/HasParentRecordControllerTrait.php';
+    require __DIR__ . '/../../src/Bundle/Modules/Admin/Controllers/Behaviours/HasCredentialsParentSiblingsTrait.php';
+    require __DIR__ . '/../../src/Bundle/Modules/Admin/Controllers/CredentialsSubmissionsControllerTrait.php';
+
+    function translator() { return new class { public function trans($key) { return $key; } }; }
+
+    class Bag
+    {
+        public function __construct(public array $values) {}
+        public function get($key) { return $this->values[$key] ?? null; }
+        public function set($key, $value) { $this->values[$key] = $value; }
+    }
+    class Request
+    {
+        public Bag $request;
+        public Bag $session;
+        public string $method = 'POST';
+        public function __construct()
+        {
+            $this->request = new Bag(['_token' => 'valid', 'destination_type' => 'parent', 'destination_id' => '2']);
+            $this->session = new Bag(['_credentials_move_token' => 'valid']);
+        }
+        public function isMethod($method) { return $this->method === $method; }
+        public function getSession() { return $this->session; }
+    }
+    class ParentRecord
+    {
+        public function __construct(public int $id) {}
+        public function getManager() { return new class { public function getMorphName() { return 'parent'; } }; }
+        public function getURL() { return '/parent/' . $this->id; }
+    }
+    class Record
+    {
+        public int $parent_id = 1;
+        public string $parent_type = 'parent';
+        public int $credential_requirement_id = 10;
+        public int $credential_credential_id = 20;
+        public bool $failUpdate = false;
+        public function __construct(public int $id) {}
+        public function getParentRecord() { return new ParentRecord($this->parent_id); }
+        public function populateFromParentRecord($parent) { $this->parent_id = $parent->id; }
+        public function update() { return !$this->failUpdate; }
+    }
+    class Adapter
+    {
+        public array $queries = [];
+        public function execute($query) { $this->queries[] = $query; return true; }
+    }
+    class Database
+    {
+        public Adapter $adapter;
+        public function __construct() { $this->adapter = new Adapter(); }
+        public function getAdapter() { return $this->adapter; }
+    }
+    class Repository
+    {
+        public array $records = [];
+        public function __construct(public Database $db, public string $table) {}
+        public function getDB() { return $this->db; }
+        public function getTable() { return $this->table; }
+        public function findOneByParams($params)
+        {
+            foreach ($this->records as $record) {
+                foreach ($params['where'] as [$condition, $value]) {
+                    [$field, $operator] = explode(' ', $condition);
+                    $equal = (string) $record->$field === (string) $value;
+                    if (($operator === '=' && !$equal) || ($operator === '!=' && $equal)) {
+                        continue 2;
+                    }
+                }
+                return $record;
+            }
+            return null;
+        }
+    }
+    class Controller
+    {
+        use CredentialsSubmissionsControllerTrait;
+
+        public Request $request;
+        public Record $item;
+        public array $siblings;
+        public ?string $redirected = null;
+        public function getRequest() { return $this->request; }
+        public function getModelFromRequest() { return $this->item; }
+        protected function getCredentialsParentSiblings($parent): iterable { return $this->siblings; }
+        protected function createAccessDeniedException() { return new \RuntimeException('denied', 403); }
+        protected function redirect($url) { $this->redirected = $url; }
+    }
+
+    function setup(): array
+    {
+        $db = new Database();
+        CredentialsModels::$submissions = new Repository($db, 'submissions');
+        CredentialsModels::$credentials = new Repository($db, 'credentials');
+        CredentialsModels::$requirements = new Repository($db, 'requirements');
+        $controller = new Controller();
+        $controller->request = new Request();
+        $controller->item = new Record(1);
+        $controller->siblings = [new ParentRecord(2)];
+        $credential = new Record(20);
+        CredentialsModels::$submissions->records = [$controller->item];
+        CredentialsModels::$credentials->records = [$credential];
+        return [$controller, $credential, $db];
+    }
+    function check(bool $condition, string $message): void
+    {
+        if (!$condition) {
+            throw new \RuntimeException($message);
+        }
+    }
+    function expectFailure(Controller $controller, int $code): void
+    {
+        try {
+            $controller->move();
+        } catch (\RuntimeException $exception) {
+            check($exception->getCode() === $code, 'Unexpected failure: ' . $exception->getMessage());
+            return;
+        }
+        throw new \RuntimeException('Expected move to fail.');
+    }
+
+    [$controller, $credential, $db] = setup();
+    $controller->move();
+    check($controller->item->parent_id === 2 && $credential->parent_id === 2, 'Both records must move.');
+    check($controller->redirected === '/parent/2' && end($db->adapter->queries) === 'COMMIT', 'Move must commit and redirect.');
+
+    [$controller, $credential, $db] = setup();
+    $conflict = new Record(2);
+    $conflict->parent_id = 2;
+    $conflict->credential_credential_id = 21;
+    CredentialsModels::$submissions->records[] = $conflict;
+    expectFailure($controller, 409);
+    check($credential->parent_id === 1 && end($db->adapter->queries) === 'ROLLBACK', 'Conflict must roll back.');
+
+    [$controller, $credential, $db] = setup();
+    $shared = new Record(3);
+    $shared->credential_requirement_id = 11;
+    CredentialsModels::$submissions->records[] = $shared;
+    expectFailure($controller, 409);
+    check($credential->parent_id === 1 && end($db->adapter->queries) === 'ROLLBACK', 'Shared credential must not move.');
+
+    [$controller, $credential, $db] = setup();
+    $controller->request->request->set('destination_id', '999');
+    expectFailure($controller, 403);
+    check($db->adapter->queries === [], 'Unlisted destination must not start a transaction.');
+
+    [$controller, $credential, $db] = setup();
+    $controller->request->request->set('_token', 'invalid');
+    expectFailure($controller, 403);
+    check($db->adapter->queries === [], 'Invalid token must not start a transaction.');
+
+    [$controller, $credential, $db] = setup();
+    $controller->request->method = 'GET';
+    expectFailure($controller, 405);
+    check($db->adapter->queries === [], 'GET must not start a transaction.');
+
+    [$controller, $credential, $db] = setup();
+    $credential->parent_id = 3;
+    expectFailure($controller, 409);
+    check(end($db->adapter->queries) === 'ROLLBACK', 'A credential with a different owner must not move.');
+
+    [$controller, $credential, $db] = setup();
+    $credential->failUpdate = true;
+    expectFailure($controller, 0);
+    check(end($db->adapter->queries) === 'ROLLBACK', 'Failed update must roll back.');
+
+    echo "Credential move checks passed.\n";
+}
