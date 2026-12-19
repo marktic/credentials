@@ -20,10 +20,10 @@ trait HasCredentialsParentSiblingsTrait
     protected function credentialsMoveToken(): string
     {
         $session = Session::session();
-        $token = $session->get('_credentials_move_token');
+        $token = $session->get('_credentials_move_nonce');
         if (!is_string($token) || $token === '') {
             $token = bin2hex(random_bytes(32));
-            $session->set('_credentials_move_token', $token);
+            $session->set('_credentials_move_nonce', $token);
         }
 
         return $token;

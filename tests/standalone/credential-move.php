@@ -2,6 +2,14 @@
 
 declare(strict_types=1);
 
+namespace Bytic\Session\Utility {
+    class Session
+    {
+        public static \Bag $bag;
+        public static function session(): \Bag { return self::$bag; }
+    }
+}
+
 namespace ByTIC\Controllers\Behaviors {
     trait HasStatus
     {
@@ -86,7 +94,7 @@ namespace {
         public function __construct()
         {
             $this->request = new Bag(['_token' => 'valid', 'destination_type' => 'parent', 'destination_id' => '2']);
-            $this->session = new Bag(['_credentials_move_token' => 'valid']);
+            $this->session = new Bag(['_credentials_move_nonce' => 'valid']);
         }
         public function isMethod($method) { return $this->method === $method; }
         public function getSession() { return $this->session; }
@@ -165,6 +173,7 @@ namespace {
         CredentialsModels::$requirements = new Repository($db, 'requirements');
         $controller = new Controller();
         $controller->request = new Request();
+        \Bytic\Session\Utility\Session::$bag = $controller->request->getSession();
         $controller->item = new Record(1);
         $controller->siblings = [new ParentRecord(2)];
         $credential = new Record(20);
