@@ -30,7 +30,7 @@ foreach ($items as $item) {
 <?php if (!$rows): ?>
     <?= $this->Messages()->info($submissionsRepository->getMessage('dnx')); ?>
 <?php else: ?>
-<div class="table-responsive">
+<div>
     <table class="table table-hover align-middle mb-0">
         <thead>
         <tr>
