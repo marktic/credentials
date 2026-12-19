@@ -6,6 +6,7 @@ namespace Marktic\Credentials\CredentialSubmissions\Actions\Update;
 
 use Bytic\Actions\Behaviours\HasSubject\HasSubject;
 use Marktic\Credentials\CredentialSubmissions\Actions\AbstractAction;
+use Marktic\Credentials\CredentialSubmissions\Contracts\ProvidesCredentialOwner;
 use Marktic\Credentials\CredentialSubmissions\Models\CredentialSubmission;
 use Marktic\Credentials\Utility\CredentialsModels;
 use Nip\Records\AbstractModels\Record;
@@ -72,15 +73,25 @@ class MoveSubmission extends AbstractAction
                 ['id != ?', $fresh->id],
             ]]);
             $credential = $credentials->findOneByParams(['where' => [['id = ?', $fresh->credential_credential_id]]]);
-            if ($conflict || $otherSubmission || !$credential
-                || (string) $credential->parent_id !== (string) $parent->id
-                || $credential->parent_type !== $parent->getManager()->getMorphName()) {
+            if ($conflict || $otherSubmission || !$credential) {
                 throw new MoveSubmissionConflict('The credential cannot be moved.', MoveSubmissionConflict::CONFLICT);
             }
 
+            $ownerType = $credential->parent_type;
+            $ownerId = (string) $credential->parent_id;
+            $moveCredential = $ownerType === $parent->getManager()->getMorphName()
+                && $ownerId === (string) $parent->id;
+            if ($moveCredential) {
+                $credential->populateFromParentRecord($destination);
+                $ownerType = $destinationType;
+                $ownerId = $destinationId;
+            } elseif (!$this->hasOwner($parent, $ownerType, $ownerId)
+                || !$this->hasOwner($destination, $ownerType, $ownerId)) {
+                throw new MoveSubmissionConflict('The credential owner does not match.', MoveSubmissionConflict::CONFLICT);
+            }
+
             $fresh->populateFromParentRecord($destination);
-            $credential->populateFromParentRecord($destination);
-            if ($fresh->update() === false || $credential->update() === false) {
+            if ($fresh->update() === false || ($moveCredential && $credential->update() === false)) {
                 throw new RuntimeException('Could not save the credential move.');
             }
             $savedSubmission = $repository->findOneByParams(['where' => [
@@ -90,8 +101,8 @@ class MoveSubmission extends AbstractAction
             ]]);
             $savedCredential = $credentials->findOneByParams(['where' => [
                 ['id = ?', $credential->id],
-                ['parent_type = ?', $destinationType],
-                ['parent_id = ?', $destinationId],
+                ['parent_type = ?', $ownerType],
+                ['parent_id = ?', $ownerId],
             ]]);
             if (!$savedSubmission || !$savedCredential) {
                 throw new RuntimeException('Could not verify the credential move.');
@@ -105,5 +116,16 @@ class MoveSubmission extends AbstractAction
         }
 
         return $savedSubmission;
+    }
+
+    private function hasOwner(Record $parent, ?string $type, string $id): bool
+    {
+        if (!$parent instanceof ProvidesCredentialOwner || !$type || $id === '') {
+            return false;
+        }
+
+        $owner = $parent->getCredentialOwner();
+        return $owner !== null && $owner->getManager()->getMorphName() === $type
+            && (string) $owner->id === $id;
     }
 }

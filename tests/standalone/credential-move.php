@@ -72,6 +72,7 @@ namespace {
     use Marktic\Credentials\Utility\CredentialsModels;
 
     require __DIR__ . '/../../src/CredentialSubmissions/Actions/Update/MoveSubmissionConflict.php';
+    require __DIR__ . '/../../src/CredentialSubmissions/Contracts/ProvidesCredentialOwner.php';
     require __DIR__ . '/../../src/CredentialSubmissions/Actions/Update/MoveSubmission.php';
     require __DIR__ . '/../../src/Bundle/Modules/Admin/Controllers/AbstractCredentialsControllerTrait.php';
     require __DIR__ . '/../../src/Bundle/Modules/Admin/Controllers/Behaviours/HasParentRecordControllerTrait.php';
@@ -105,15 +106,25 @@ namespace {
         public function getManager() { return new class { public function getMorphName() { return 'parent'; } }; }
         public function getURL() { return '/parent/' . $this->id; }
     }
+    class Membership extends ParentRecord implements \Marktic\Credentials\CredentialSubmissions\Contracts\ProvidesCredentialOwner
+    {
+        public function __construct(int $id, public ?ParentRecord $athlete) { parent::__construct($id); }
+        public function getCredentialOwner(): ?ParentRecord { return $this->athlete; }
+    }
+    class Athlete extends ParentRecord
+    {
+        public function getManager() { return new class { public function getMorphName() { return 'athletes'; } }; }
+    }
     class Record
     {
+        public ?ParentRecord $source = null;
         public int $parent_id = 1;
         public string $parent_type = 'parent';
         public int $credential_requirement_id = 10;
         public int $credential_credential_id = 20;
         public bool $failUpdate = false;
         public function __construct(public int $id) {}
-        public function getParentRecord() { return new ParentRecord($this->parent_id); }
+        public function getParentRecord() { return $this->source ?? new ParentRecord($this->parent_id); }
         public function populateFromParentRecord($parent) { $this->parent_id = $parent->id; }
         public function update() { return !$this->failUpdate; }
     }
@@ -196,6 +207,23 @@ namespace {
             return;
         }
         throw new \RuntimeException('Expected move to fail.');
+    }
+
+    foreach ([[304487, 304487, true], [304487, 42, false], [42, 304487, false], [42, 42, false]] as [$from, $to, $allowed]) {
+        [$controller, $credential, $db] = setup();
+        $controller->item->source = new Membership(1, new Athlete($from));
+        $controller->siblings = [new Membership(2, new Athlete($to))];
+        $credential->parent_type = 'athletes';
+        $credential->parent_id = 304487;
+        $credential->failUpdate = true;
+        if ($allowed) {
+            $controller->move();
+            check($controller->item->parent_id === 2 && end($db->adapter->queries) === 'COMMIT', 'Submission must move.');
+        } else {
+            expectFailure($controller, 409);
+            check($controller->item->parent_id === 1 && end($db->adapter->queries) === 'ROLLBACK', 'Reject mismatched athletes.');
+        }
+        check($credential->parent_type === 'athletes' && $credential->parent_id === 304487, 'Preserve athlete ownership.');
     }
 
     [$controller, $credential, $db] = setup();
