@@ -9,10 +9,35 @@ namespace ByTIC\Controllers\Behaviors {
     }
 }
 
+namespace Bytic\Actions\Behaviours\HasSubject {
+    trait HasSubject
+    {
+        protected $subject;
+        public function getSubject() { return $this->subject; }
+        public static function for($subject): static
+        {
+            $action = new static();
+            $action->subject = $subject;
+            return $action;
+        }
+    }
+}
+
+namespace Marktic\Credentials\CredentialSubmissions\Actions {
+    abstract class AbstractAction {}
+}
+
+namespace Nip\Records\AbstractModels {
+    class Record {}
+}
+
 namespace Symfony\Component\HttpKernel\Exception {
     class HttpException extends \RuntimeException
     {
-        public function __construct(int $status, string $message) { parent::__construct($message, $status); }
+        public function __construct(int $status, string $message, ?\Throwable $previous = null)
+        {
+            parent::__construct($message, $status, $previous);
+        }
     }
     class MethodNotAllowedHttpException extends \RuntimeException
     {
@@ -34,8 +59,12 @@ namespace Marktic\Credentials\Utility {
 
 namespace {
     use Marktic\Credentials\Bundle\Modules\Admin\Controllers\CredentialsSubmissionsControllerTrait;
+    use Marktic\Credentials\CredentialSubmissions\Actions\Update\MoveSubmission;
+    use Marktic\Credentials\CredentialSubmissions\Actions\Update\MoveSubmissionConflict;
     use Marktic\Credentials\Utility\CredentialsModels;
 
+    require __DIR__ . '/../../src/CredentialSubmissions/Actions/Update/MoveSubmissionConflict.php';
+    require __DIR__ . '/../../src/CredentialSubmissions/Actions/Update/MoveSubmission.php';
     require __DIR__ . '/../../src/Bundle/Modules/Admin/Controllers/AbstractCredentialsControllerTrait.php';
     require __DIR__ . '/../../src/Bundle/Modules/Admin/Controllers/Behaviours/HasParentRecordControllerTrait.php';
     require __DIR__ . '/../../src/Bundle/Modules/Admin/Controllers/Behaviours/HasCredentialsParentSiblingsTrait.php';
@@ -62,7 +91,7 @@ namespace {
         public function isMethod($method) { return $this->method === $method; }
         public function getSession() { return $this->session; }
     }
-    class ParentRecord
+    class ParentRecord extends \Nip\Records\AbstractModels\Record
     {
         public function __construct(public int $id) {}
         public function getManager() { return new class { public function getMorphName() { return 'parent'; } }; }
@@ -80,6 +109,7 @@ namespace {
         public function populateFromParentRecord($parent) { $this->parent_id = $parent->id; }
         public function update() { return !$this->failUpdate; }
     }
+    class_alias(Record::class, \Marktic\Credentials\CredentialSubmissions\Models\CredentialSubmission::class);
     class Adapter
     {
         public array $queries = [];
@@ -165,12 +195,62 @@ namespace {
     check($controller->redirected === '/parent/2' && end($db->adapter->queries) === 'COMMIT', 'Move must commit and redirect.');
 
     [$controller, $credential, $db] = setup();
+    $result = MoveSubmission::for($controller->item)->to(new ParentRecord(2))->execute();
+    check($result === $controller->item && $credential->parent_id === 2, 'Action must move and return the submission.');
+    check(end($db->adapter->queries) === 'COMMIT', 'Action must commit the move.');
+
+    [$controller, $credential, $db] = setup();
+    try {
+        MoveSubmission::for($controller->item)->execute();
+        throw new \LogicException('Expected a missing destination error.');
+    } catch (\RuntimeException $e) {
+        check($e->getMessage() === 'A submission and destination are required to move a credential.', 'Action must reject missing destinations.');
+        check($db->adapter->queries === [], 'Missing destination must not start a transaction.');
+    }
+
+    [$controller, $credential, $db] = setup();
+    $changed = clone $controller->item;
+    $changed->parent_id = 3;
+    CredentialsModels::$submissions->records = [$changed];
+    try {
+        MoveSubmission::for($controller->item)->to(new ParentRecord(2))->execute();
+        throw new \RuntimeException('Expected a changed submission conflict.');
+    } catch (MoveSubmissionConflict $e) {
+        check($e->getCode() === MoveSubmissionConflict::CHANGED, 'Action must expose the changed conflict.');
+        check(end($db->adapter->queries) === 'ROLLBACK', 'Changed submission must roll back.');
+    }
+
+    [$controller, $credential, $db] = setup();
+    $changed = clone $controller->item;
+    $changed->parent_id = 3;
+    CredentialsModels::$submissions->records = [$changed];
+    try {
+        $controller->move();
+        throw new \RuntimeException('Expected an HTTP conflict.');
+    } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+        check($e->getCode() === 409 && $e->getMessage() === 'mkt_credentials-submissions.move.changed', 'Controller must translate changed conflicts.');
+    }
+
+    [$controller, $credential, $db] = setup();
     $conflict = new Record(2);
     $conflict->parent_id = 2;
     $conflict->credential_credential_id = 21;
     CredentialsModels::$submissions->records[] = $conflict;
     expectFailure($controller, 409);
     check($credential->parent_id === 1 && end($db->adapter->queries) === 'ROLLBACK', 'Conflict must roll back.');
+
+    [$controller, $credential, $db] = setup();
+    $conflict = new Record(2);
+    $conflict->parent_id = 2;
+    $conflict->credential_credential_id = 21;
+    CredentialsModels::$submissions->records[] = $conflict;
+    try {
+        MoveSubmission::for($controller->item)->to(new ParentRecord(2))->execute();
+        throw new \RuntimeException('Expected a destination conflict.');
+    } catch (MoveSubmissionConflict $e) {
+        check($e->getCode() === MoveSubmissionConflict::CONFLICT, 'Action must expose destination conflicts.');
+        check(end($db->adapter->queries) === 'ROLLBACK', 'Destination conflict must roll back.');
+    }
 
     [$controller, $credential, $db] = setup();
     $shared = new Record(3);

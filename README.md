@@ -18,6 +18,9 @@ and transactional tables, and the move action must not run inside another
 transaction. The admin request must have a session for CSRF protection. The
 application is responsible for authorizing access to the source as well as each
 destination, and for allowing the submission controller's `move` action.
+Other callers can use `MoveSubmission::for($submission)->to($destination)->execute()`
+after authorizing the move; the action raises `MoveSubmissionConflict` for
+changed submissions or conflicting destinations.
 
 ### INSPIRATION
 * https://github.com/BadgerLabs/passport

@@ -11,6 +11,8 @@ use Marktic\Credentials\CredentialRequirements\Models\CredentialRequirement;
 use Marktic\Credentials\CredentialSubmissions\Actions\Create\CreateSubmission;
 use Marktic\Credentials\CredentialSubmissions\Actions\Find\FindOldestPendingSubmission;
 use Marktic\Credentials\CredentialSubmissions\Actions\Update\ApproveSubmission;
+use Marktic\Credentials\CredentialSubmissions\Actions\Update\MoveSubmission;
+use Marktic\Credentials\CredentialSubmissions\Actions\Update\MoveSubmissionConflict;
 use Marktic\Credentials\CredentialSubmissions\Actions\Update\RejectSubmission;
 use Marktic\Credentials\CredentialSubmissions\Models\CredentialSubmission;
 use Marktic\Credentials\Utility\CredentialsModels;
@@ -69,73 +71,11 @@ trait CredentialsSubmissionsControllerTrait
             throw $this->createAccessDeniedException();
         }
 
-        $repository = CredentialsModels::submissions();
-        $credentials = CredentialsModels::credentials();
-        $requirements = CredentialsModels::requirements();
-        $db = $repository->getDB();
-        if ($db !== $credentials->getDB() || $db !== $requirements->getDB()) {
-            throw new \RuntimeException('Moving a credential requires a shared database connection.');
-        }
-
-        $adapter = $db->getAdapter();
-        if ($adapter->execute('START TRANSACTION') === false) {
-            throw new \RuntimeException('Could not start the credential move transaction.');
-        }
         try {
-            // Serialize moves for this requirement and credential before checking for conflicts.
-            foreach ([[$requirements, $item->credential_requirement_id], [$credentials, $item->credential_credential_id]] as [$manager, $id]) {
-                if ($adapter->execute('SELECT id FROM `' . $manager->getTable() . '` WHERE id = ' . (int) $id . ' FOR UPDATE') === false) {
-                    throw new \RuntimeException('Could not lock the credential move records.');
-                }
-            }
-
-            $fresh = $repository->findOneByParams(['where' => [['id = ?', $item->id]]]);
-            if (!$fresh || (string) $fresh->parent_id !== (string) $parent->id
-                || $fresh->parent_type !== $parent->getManager()->getMorphName()
-                || (string) $fresh->credential_requirement_id !== (string) $item->credential_requirement_id
-                || (string) $fresh->credential_credential_id !== (string) $item->credential_credential_id) {
-                throw new HttpException(409, translator()->trans('mkt_credentials-submissions.move.changed'));
-            }
-            $conflict = $repository->findOneByParams(['where' => [
-                ['parent_type = ?', $destinationType],
-                ['parent_id = ?', $destinationId],
-                ['credential_requirement_id = ?', $fresh->credential_requirement_id],
-            ]]);
-            $otherSubmission = $repository->findOneByParams(['where' => [
-                ['credential_credential_id = ?', $fresh->credential_credential_id],
-                ['id != ?', $fresh->id],
-            ]]);
-            $credential = $credentials->findOneByParams(['where' => [['id = ?', $fresh->credential_credential_id]]]);
-            if ($conflict || $otherSubmission || !$credential
-                || (string) $credential->parent_id !== (string) $parent->id
-                || $credential->parent_type !== $parent->getManager()->getMorphName()) {
-                throw new HttpException(409, translator()->trans('mkt_credentials-submissions.move.conflict'));
-            }
-
-            $fresh->populateFromParentRecord($destination);
-            $credential->populateFromParentRecord($destination);
-            if ($fresh->update() === false || $credential->update() === false) {
-                throw new \RuntimeException('Could not save the credential move.');
-            }
-            $savedSubmission = $repository->findOneByParams(['where' => [
-                ['id = ?', $fresh->id],
-                ['parent_type = ?', $destinationType],
-                ['parent_id = ?', $destinationId],
-            ]]);
-            $savedCredential = $credentials->findOneByParams(['where' => [
-                ['id = ?', $credential->id],
-                ['parent_type = ?', $destinationType],
-                ['parent_id = ?', $destinationId],
-            ]]);
-            if (!$savedSubmission || !$savedCredential) {
-                throw new \RuntimeException('Could not verify the credential move.');
-            }
-            if ($adapter->execute('COMMIT') === false) {
-                throw new \RuntimeException('Could not commit the credential move.');
-            }
-        } catch (\Throwable $e) {
-            $adapter->execute('ROLLBACK');
-            throw $e;
+            MoveSubmission::for($item)->to($destination)->execute();
+        } catch (MoveSubmissionConflict $e) {
+            $reason = $e->getCode() === MoveSubmissionConflict::CHANGED ? 'changed' : 'conflict';
+            throw new HttpException(409, translator()->trans('mkt_credentials-submissions.move.' . $reason), $e);
         }
 
         $this->redirect($destination->getURL());
