@@ -28,9 +28,7 @@ trait CredentialsSubmissionsControllerTrait
     use AbstractCredentialsControllerTrait;
     use HasParentRecordControllerTrait;
     use HasCredentialsParentSiblingsTrait;
-    use \ByTIC\Controllers\Behaviors\HasStatus {
-        changeSmartPropertyValueUpdate as changeSmartPropertyValueUpdateParent;
-    }
+    use \ByTIC\Controllers\Behaviors\HasStatus;
 
     public function view()
     {
@@ -84,19 +82,30 @@ trait CredentialsSubmissionsControllerTrait
     public function validate(): void
     {
         $submissionsRepository = CredentialsModels::submissions();
+        $request = $this->getRequest();
 
-        $skip = array_values(array_filter(array_map('intval', (array) $this->getRequest()->get('skip', []))));
+        $query = $request->query->all();
+        $skip = array_values(array_filter(array_map('intval', (array) ($query['skip'] ?? []))));
 
-        $action = $this->getRequest()->get('action');
-        $itemId = (int) $this->getRequest()->get('item_id');
+        $action = $request->query->get('action');
+        $itemId = (int) $request->query->get('item_id');
 
-        if ($action && $itemId > 0) {
+        if ($action !== null && !in_array($action, ['approve', 'reject'], true)) {
+            $validateUrl = $submissionsRepository->compileURL('validate', !empty($skip) ? ['skip' => $skip] : []);
+            $this->redirect($validateUrl);
+            return;
+        }
+
+        if (in_array($action, ['approve', 'reject'], true) && $itemId > 0) {
             $submission = $submissionsRepository->findOne($itemId);
             if ($submission instanceof CredentialSubmission) {
-                if ($action === 'approve') {
-                    $domainAction = ApproveSubmission::for($submission);
-                } elseif ($action === 'reject') {
-                    $domainAction = RejectSubmission::for($submission);
+                switch ($action) {
+                    case 'approve':
+                        $domainAction = ApproveSubmission::for($submission);
+                        break;
+                    case 'reject':
+                        $domainAction = RejectSubmission::for($submission);
+                        break;
                 }
 
                 $user = null;
@@ -188,11 +197,6 @@ trait CredentialsSubmissionsControllerTrait
         }
         $requirement = CredentialsModels::requirements()->findOne($requirementId);
         return ($requirement instanceof CredentialRequirement) ? $requirement : null;
-    }
-
-    protected function changeSmartPropertyValueUpdate($definitionName, $item, $value)
-    {
-        $this->changeSmartPropertyValueUpdateParent($definitionName, $item, $value);
     }
 
     protected function generateModelName(): string

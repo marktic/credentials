@@ -1,9 +1,9 @@
 <?php
 
-use Marktic\Credentials\Tests\Fixtures\Models\CredentialRequirements\CredentialRequirements;
-use Marktic\Credentials\Tests\Fixtures\Models\CredentialSubmissions\CredentialSubmissions;
-use Marktic\Credentials\Tests\Fixtures\Models\CredentialTypes\CredentialTypes;
-use Marktic\Credentials\Tests\Fixtures\Models\Credentials\Credentials;
+use Marktic\Credentials\CredentialRequirements\Models\CredentialRequirements;
+use Marktic\Credentials\CredentialSubmissions\Models\CredentialSubmissions;
+use Marktic\Credentials\CredentialTypes\Models\CredentialTypes;
+use Marktic\Credentials\Credentials\Models\Credentials;
 use Nip\Container\Container;
 
 require dirname(__DIR__) . '/vendor/autoload.php';

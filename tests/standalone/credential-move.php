@@ -84,18 +84,38 @@ namespace {
     class Bag
     {
         public function __construct(public array $values) {}
-        public function get($key) { return $this->values[$key] ?? null; }
+        public function get($key, $default = null)
+        {
+            if (is_array($default)) {
+                throw new \InvalidArgumentException('Expected a scalar default value.');
+            }
+            return $this->values[$key] ?? $default;
+        }
+        public function all(): array { return $this->values; }
         public function set($key, $value) { $this->values[$key] = $value; }
     }
     class Request
     {
         public Bag $request;
+        public Bag $query;
+        public Bag $attributes;
         public Bag $session;
         public string $method = 'POST';
         public function __construct()
         {
             $this->request = new Bag(['_token' => 'valid', 'destination_type' => 'parent', 'destination_id' => '2']);
+            $this->query = new Bag([]);
+            $this->attributes = new Bag(['action' => 'validate']);
             $this->session = new Bag(['_credentials_move_nonce' => 'valid']);
+        }
+        public function get($key, $default = null)
+        {
+            foreach ([$this->attributes, $this->query, $this->request] as $bag) {
+                if (array_key_exists($key, $bag->values)) {
+                    return $bag->values[$key];
+                }
+            }
+            return $default;
         }
         public function isMethod($method) { return $this->method === $method; }
         public function getSession() { return $this->session; }
@@ -146,6 +166,16 @@ namespace {
         public function __construct(public Database $db, public string $table) {}
         public function getDB() { return $this->db; }
         public function getTable() { return $this->table; }
+        public function findOne($id)
+        {
+            foreach ($this->records as $record) {
+                if ((string) $record->id === (string) $id) {
+                    return $record;
+                }
+            }
+            return null;
+        }
+        public function compileURL($action, $params = []) { return '/submissions/' . $action; }
         public function findOneByParams($params)
         {
             foreach ($this->records as $record) {
@@ -170,6 +200,7 @@ namespace {
         public array $siblings;
         public ?string $redirected = null;
         public function getRequest() { return $this->request; }
+        public function getUser() { return 'reviewer'; }
         public function getModelFromRequest() { return $this->item; }
         protected function getCredentialsParentSiblings($parent): iterable { return $this->siblings; }
         protected function createAccessDeniedException() { return new \RuntimeException('denied', 403); }

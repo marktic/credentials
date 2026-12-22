@@ -37,23 +37,23 @@ class CredentialSubmission extends CredentialsRecord
     public function setSubmittedBy($submittedBy): static
     {
         $submittedBy = $submittedBy instanceof Record ? $submittedBy->id : $submittedBy;
-        $this->submitted_by = $submittedBy;
+        $this->setPropertyValue('submitted_by', $submittedBy);
         return $this;
     }
 
     public function setApprovedBy($approvedBy): static
     {
         $approvedBy = $approvedBy instanceof Record ? $approvedBy->id : $approvedBy;
-        $this->approved_by = $approvedBy;
-        $this->approval_date = (string) date('Y-m-d H:i:s');
+        $this->setPropertyValue('approved_by', $approvedBy);
+        $this->setPropertyValue('approval_date', (string) date('Y-m-d H:i:s'));
         return $this;
     }
 
     public function setRejectedBy($rejectedBy): static
     {
         $rejectedBy = $rejectedBy instanceof Record ? $rejectedBy->id : $rejectedBy;
-        $this->rejected_by = $rejectedBy;
-        $this->rejection_date = (string) date('Y-m-d H:i:s');
+        $this->setPropertyValue('rejected_by', $rejectedBy);
+        $this->setPropertyValue('rejection_date', (string) date('Y-m-d H:i:s'));
         return $this;
     }
 
